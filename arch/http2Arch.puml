@@ -1,0 +1,54 @@
+@startuml http2Arch
+title HTTP/2 Client Architecture (High-Level)
+
+skinparam packageStyle rectangle
+skinparam shadowing false
+hide empty members
+
+package "HTTP/2 Client Layer" {
+    class Http2Gateway
+    class Http2GatewayConfig
+    class Http2Client
+    class Http2ClientConfig
+    class Http2Request
+    class Http2Response
+    class StreamManager
+
+    interface IHttp2Engine
+    interface IHttp2EngineListener
+}
+
+package "nghttp2 Adapter Layer" #F5F5F5 {
+    class NgHttp2Engine
+    class "nghttp2 (C Library)" as nghttp2 <<external>>
+}
+
+package "Transport Layer" #EEF6FF {
+    class TcpClient
+    class TcpClientConfig
+}
+
+' Relationships
+Http2Gateway *-- Http2GatewayConfig
+Http2Gateway *-- Http2Client
+Http2Gateway o-- Http2Request : queues & dispatches
+Http2GatewayConfig *-- Http2ClientConfig
+
+Http2Client *-- Http2ClientConfig
+Http2Client *-- TcpClient
+Http2Client *-- IHttp2Engine
+Http2Client *-- StreamManager
+
+Http2Client ..> Http2Request : sends
+Http2Client ..> Http2Response : receives
+StreamManager o-- Http2Response
+IHttp2EngineListener <|.. StreamManager : implements
+IHttp2Engine --> IHttp2EngineListener : notifies
+
+Http2ClientConfig *-- TcpClientConfig
+TcpClient ..> TcpClientConfig
+
+IHttp2Engine <|.. NgHttp2Engine : implements
+NgHttp2Engine --> nghttp2 : encapsulates C API
+
+@enduml
