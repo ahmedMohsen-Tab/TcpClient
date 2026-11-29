@@ -32,33 +32,12 @@
  *
  * @par Design Features:
  * - Direct C-style callback function pointer to eliminate @c std::function heap/virtual dispatch overhead.
- * - Dedicated background I/O thread with optional CPU core affinity (@c pthread_setaffinity_np).
+ * - Dedicated background RX I/O thread.
  * - Scatter-gather transmission (@c sendmsg) for zero-copy framed protocol packets.
  * - Kernel busy polling (@c SO_BUSY_POLL) and immediate ACKs (@c TCP_QUICKACK).
  * - Cache line alignment (@c alignas(64)) on atomic running flag to prevent false sharing.
  * - Move and copy operations are deleted to enforce strict resource ownership and threading safety.
  */
-/**
- * @struct TuningReport
- * @brief Records whether requested low-latency socket and thread tuning succeeded.
- */
-struct TuningReport {
-    bool quickAckConfigured {true};
-    bool busyPollConfigured {true};
-    bool recvBufferConfigured {true};
-    bool sendBufferConfigured {true};
-    bool cpuAffinityConfigured {true};
-
-    /**
-     * @brief Checks if all requested tuning options were successfully applied.
-     */
-    [[nodiscard]] bool allSuccessful() const noexcept {
-        return quickAckConfigured && busyPollConfigured &&
-               recvBufferConfigured && sendBufferConfigured &&
-               cpuAffinityConfigured;
-    }
-};
-
 class TcpClient final {
 public:
     /**
@@ -163,14 +142,6 @@ public:
     }
 
     /**
-     * @brief Reports the status of optional socket and thread tuning configurations.
-     * @return A @c TuningReport indicating whether each optional tuning parameter succeeded.
-     */
-    [[nodiscard]] TuningReport tuningReport() const noexcept {
-        return m_tuningReport;
-    }
-
-    /**
      * @brief Terminates the connection and stops the background RX thread.
      *
      * Performs socket shutdown (@c SHUT_RDWR), joins the background RX thread,
@@ -202,11 +173,6 @@ private:
     void configureSocket(const TcpClientConfig& config) noexcept;
 
     /**
-     * @brief Sets CPU affinity for the background RX thread if configured.
-     */
-    void configureThreadAffinity() const noexcept;
-
-    /**
      * @brief Internal shutdown flag trigger that wakes up blocking/polling socket calls.
      */
     void stop() noexcept;
@@ -222,10 +188,8 @@ private:
     void* m_userContext {nullptr};                      ///< Opaque caller context for @ref m_contextCallback.
     UniqueFd m_socket {};                               ///< RAII-managed socket descriptor.
 
-    int m_rxCpuCore {-1};                 ///< Dedicated CPU core ID for RX thread affinity (-1 to disable).
     bool m_spinPollRx {false};            ///< Flag enabling non-blocking spin-polling on receive.
     bool m_enableQuickAck {true};         ///< Flag re-arming TCP_QUICKACK after each read.
-    TuningReport m_tuningReport {};       ///< Detailed status of applied tuning parameters.
 
     pthread_t m_ioThread {};              ///< Background I/O thread handle.
     bool m_threadStarted {false};         ///< Tracks whether the background thread was successfully spawned.

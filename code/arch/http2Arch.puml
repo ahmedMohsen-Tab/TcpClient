@@ -6,8 +6,6 @@ skinparam shadowing false
 hide empty members
 
 package "HTTP/2 Client Layer" {
-    class Http2Gateway
-    class Http2GatewayConfig
     class Http2Client
     class Http2ClientConfig
     class Http2Request
@@ -29,11 +27,6 @@ package "Transport Layer" #EEF6FF {
 }
 
 ' Relationships
-Http2Gateway *-- Http2GatewayConfig
-Http2Gateway *-- Http2Client
-Http2Gateway o-- Http2Request : queues & dispatches
-Http2GatewayConfig *-- Http2ClientConfig
-
 Http2Client *-- Http2ClientConfig
 Http2Client *-- TcpClient
 Http2Client *-- IHttp2Engine

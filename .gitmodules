@@ -1,3 +1,3 @@
-[submodule "nghhtp/nghttp2"]
-	path = nghhtp/nghttp2
+[submodule "code/nghttp2/nghttp2"]
+	path = code/nghttp2/nghttp2
 	url = https://github.com/nghttp2/nghttp2.git

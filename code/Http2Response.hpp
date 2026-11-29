@@ -1,7 +1,7 @@
 #ifndef HTTP2_RESPONSE_HPP_
 #define HTTP2_RESPONSE_HPP_
 
-#include "nghhtp/IHttp2Engine.hpp"
+#include "nghttp2/IHttp2Engine.hpp"
 
 #include <array>
 #include <cstddef>

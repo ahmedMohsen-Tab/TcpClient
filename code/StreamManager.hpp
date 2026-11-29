@@ -9,11 +9,6 @@
 #include <string_view>
 
 /**
- * @file StreamManager.hpp
- * @brief O(1) zero-allocation HTTP/2 stream table and response router.
- */
-
-/**
  * @class StreamManager
  * @brief Demultiplexes incoming HTTP/2 stream events and routes completed responses to callers.
  *

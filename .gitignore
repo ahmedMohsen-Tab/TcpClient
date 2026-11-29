@@ -1,4 +1,6 @@
 build/
+code/build/
+bin/
 cmake-build-*/
 *.o
 *.a

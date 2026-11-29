@@ -8,6 +8,13 @@
 /**
  * @file IHttp2Engine.hpp
  * @brief Transport-agnostic C++ interface for an HTTP/2 framing and protocol engine.
+ * 
+ * Defines the five core actions any HTTP/2 engine must perform:
+ *  - Initializing the session (init), 
+ *  - Accepting new outgoing requests (submitRequest), 
+ *  - Taking in raw incoming network bytes (feedData), 
+ *  - Handing out packaged outgoing bytes (popOutboundData), 
+ *  - Reporting if the connection is still open (isAlive).   
  */
 
 /**
@@ -25,6 +32,10 @@ struct Http2HeaderField {
  *
  * Implemented by upper layers (such as @c StreamManager) to demultiplex and route
  * decoded headers, payload chunks, and stream completion events by @c streamId.
+ * 
+ * Because responses arrive asynchronously and mixed together over one wire, 
+ * the engine uses this callback interface (onHeader, onDataChunk, onStreamClose) 
+ * to notify the upper layer whenever a decoded piece of a specific streamId arrives.
  */
 class IHttp2EngineListener {
 public:

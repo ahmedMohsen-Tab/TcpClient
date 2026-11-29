@@ -1,6 +1,6 @@
 /**
  * @file main.cpp
- * @brief Example program sending an HTTP/2 (h2c) request through Http2Gateway to a local server.
+ * @brief Example program sending an HTTP/2 (h2c) request to a local server using Http2Client.
  *
  * Usage:
  *   ./http2_client [host] [port] [path] [optional_post_body]
@@ -11,9 +11,8 @@
  *   path = /
  */
 
-#include "Http2Gateway.hpp"
+#include "Http2Client.hpp"
 
-#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -32,16 +31,17 @@
 namespace {
 
 struct RequestState {
+    bool completed {false};
     int statusCode {0};
     std::uint32_t errorCode {0};
-    std::atomic<bool> completed {false};
 };
 
 /**
- * @brief Callback invoked on the gateway worker thread when the HTTP/2 response finishes arriving.
+ * @brief Callback invoked on the owner thread when the HTTP/2 response finishes arriving.
  */
 void onResponseReceived(void* userContext, const Http2Response& response) noexcept {
     auto* state = static_cast<RequestState*>(userContext);
+    state->completed = true;
     state->statusCode = response.statusCode;
     state->errorCode = response.errorCode;
 
@@ -57,33 +57,28 @@ void onResponseReceived(void* userContext, const Http2Response& response) noexce
 
     std::cout << "Body (" << response.bodySize() << " bytes):\n"
               << response.bodyAsStringView() << "\n";
-
-    state->completed.store(true, std::memory_order_release);
 }
 
 } // namespace
 
 int main(int argc, char* argv[]) {
-    Http2GatewayConfig gatewayConfig {};
-    gatewayConfig.clientConfig.tcpConfig.host = (argc > 1) ? argv[1] : "127.0.0.1";
-    gatewayConfig.clientConfig.tcpConfig.port =
-        (argc > 2) ? static_cast<std::uint16_t>(std::atoi(argv[2])) : 8080;
-    gatewayConfig.clientConfig.tcpConfig.spinPollRx = false;
-    gatewayConfig.clientConfig.tcpConfig.enableQuickAck = true;
+    Http2ClientConfig config {};
+    config.tcpConfig.host = (argc > 1) ? argv[1] : "127.0.0.1";
+    config.tcpConfig.port = (argc > 2) ? static_cast<std::uint16_t>(std::atoi(argv[2])) : 8080;
+    config.tcpConfig.spinPollRx = false;
+    config.tcpConfig.enableQuickAck = true;
 
     const std::string_view path = (argc > 3) ? argv[3] : "/";
     const std::string_view postBody = (argc > 4) ? argv[4] : "";
 
-    Http2Gateway gateway(gatewayConfig);
+    Http2Client client(config);
 
-    std::cout << "Starting Http2Gateway -> h2c://"
-              << gatewayConfig.clientConfig.tcpConfig.host << ":"
-              << gatewayConfig.clientConfig.tcpConfig.port << " ...\n";
+    std::cout << "Connecting to h2c://" << config.tcpConfig.host << ":"
+              << config.tcpConfig.port << " ...\n";
 
-    if (!gateway.start()) {
-        std::cerr << "Failed to start Http2Gateway for "
-                  << gatewayConfig.clientConfig.tcpConfig.host << ":"
-                  << gatewayConfig.clientConfig.tcpConfig.port
+    if (!client.connect()) {
+        std::cerr << "Failed to connect to " << config.tcpConfig.host << ":"
+                  << config.tcpConfig.port
                   << " (make sure your local HTTP/2 h2c server is listening).\n";
         return EXIT_FAILURE;
     }
@@ -93,7 +88,7 @@ int main(int argc, char* argv[]) {
     request.path = path;
 
     (void)request.addHeader("accept", "application/json, text/plain, */*");
-    (void)request.addHeader("user-agent", "ull-http2-gateway/1.0");
+    (void)request.addHeader("user-agent", "ull-http2-client/1.0");
 
     if (!postBody.empty()) {
         (void)request.addHeader("content-type", "application/json");
@@ -101,30 +96,31 @@ int main(int argc, char* argv[]) {
     }
 
     RequestState state {};
-    if (!gateway.send(request, &onResponseReceived, &state)) {
-        std::cerr << "Failed to enqueue HTTP/2 request into Http2Gateway.\n";
-        (void)gateway.stop();
+    const std::int32_t streamId = client.sendRequest(request, &onResponseReceived, &state);
+    if (streamId < 0) {
+        std::cerr << "Failed to submit HTTP/2 request.\n";
+        (void)client.close();
         return EXIT_FAILURE;
     }
 
-    std::cout << "Enqueued " << request.method << " " << request.path
-              << " via Http2Gateway::send(). Waiting for response...\n";
+    std::cout << "Sent " << request.method << " " << request.path
+              << " on stream " << streamId << ". Waiting for response...\n";
 
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    while (!state.completed.load(std::memory_order_acquire)) {
-        if (!gateway.isRunning() && !state.completed.load(std::memory_order_acquire)) {
-            std::cerr << "Gateway stopped before response completed.\n";
-            (void)gateway.stop();
+    while (!state.completed) {
+        if (!client.poll() && !state.completed) {
+            std::cerr << "Connection closed before response completed.\n";
+            (void)client.close();
             return EXIT_FAILURE;
         }
         if (std::chrono::steady_clock::now() > deadline) {
             std::cerr << "Timed out waiting for HTTP/2 response.\n";
-            (void)gateway.stop();
+            (void)client.close();
             return EXIT_FAILURE;
         }
         APP_CPU_PAUSE();
     }
 
-    (void)gateway.stop();
+    (void)client.close();
     return (state.errorCode == 0 && state.statusCode > 0) ? EXIT_SUCCESS : EXIT_FAILURE;
 }

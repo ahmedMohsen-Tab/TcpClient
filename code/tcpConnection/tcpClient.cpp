@@ -12,7 +12,6 @@
 #include <exception>
 #include <netdb.h>
 #include <netinet/tcp.h>
-#include <sched.h>
 #include <sys/socket.h>
 
 /**
@@ -38,7 +37,6 @@
 TcpClient::TcpClient(const TcpClientConfig& config,
                      ReceiveCallback callback) noexcept
     : m_callback(callback)
-    , m_rxCpuCore(config.rxCpuCore)
     , m_spinPollRx(config.spinPollRx)
     , m_enableQuickAck(config.enableQuickAck) {
     initConnection(config);
@@ -49,14 +47,13 @@ TcpClient::TcpClient(const TcpClientConfig& config,
                      void* userContext) noexcept
     : m_contextCallback(callback)
     , m_userContext(userContext)
-    , m_rxCpuCore(config.rxCpuCore)
     , m_spinPollRx(config.spinPollRx)
     , m_enableQuickAck(config.enableQuickAck) {
     initConnection(config);
 }
 
 void TcpClient::initConnection(const TcpClientConfig& config) noexcept {
-    if (!config.isValid()) {
+    if (false == config.isValid()) {
         return;
     }
 
@@ -116,16 +113,7 @@ void TcpClient::initConnection(const TcpClientConfig& config) noexcept {
         return;
     }
 
-    if (config.rxCpuCore >= 0) {
-        cpu_set_t cpuset;
-        CPU_ZERO(&cpuset);
-        CPU_SET(static_cast<std::size_t>(config.rxCpuCore), &cpuset);
-        if (::pthread_setaffinity_np(m_ioThread, sizeof(cpu_set_t), &cpuset) != 0) {
-            m_tuningReport.cpuAffinityConfigured = false;
-        }
-    }
-
-    // Release receive thread now that thread state and tuning report are ready
+    // Release receive thread now that thread state is ready
     m_ready.store(true, std::memory_order_release);
 }
 
@@ -159,51 +147,26 @@ void TcpClient::configureSocket(const TcpClientConfig& config) noexcept {
 
     // 2. Enable immediate ACKs (optional tuning)
     if (config.enableQuickAck) {
-        if (::setsockopt(fd, IPPROTO_TCP, TCP_QUICKACK, &enabled, sizeof(enabled)) != 0) {
-            m_tuningReport.quickAckConfigured = false;
-        }
+        (void)::setsockopt(fd, IPPROTO_TCP, TCP_QUICKACK, &enabled, sizeof(enabled));
     }
 
     // 3. Kernel busy-polling on NIC RX queue before context switching (optional tuning)
     #ifdef SO_BUSY_POLL
     if (config.busyPollMicroseconds > 0) {
-        if (::setsockopt(fd, SOL_SOCKET, SO_BUSY_POLL,
-                         &config.busyPollMicroseconds, sizeof(config.busyPollMicroseconds)) != 0) {
-            m_tuningReport.busyPollConfigured = false;
-        }
-    }
-    #else
-    if (config.busyPollMicroseconds > 0) {
-        m_tuningReport.busyPollConfigured = false;
+        (void)::setsockopt(fd, SOL_SOCKET, SO_BUSY_POLL,
+                           &config.busyPollMicroseconds, sizeof(config.busyPollMicroseconds));
     }
     #endif
 
     // 4. Expand socket ring buffers to prevent drops during micro-bursts (optional tuning)
     if (config.recvBufferBytes > 0) {
-        if (::setsockopt(fd, SOL_SOCKET, SO_RCVBUF,
-                         &config.recvBufferBytes, sizeof(config.recvBufferBytes)) != 0) {
-            m_tuningReport.recvBufferConfigured = false;
-        }
+        (void)::setsockopt(fd, SOL_SOCKET, SO_RCVBUF,
+                           &config.recvBufferBytes, sizeof(config.recvBufferBytes));
     }
     if (config.sendBufferBytes > 0) {
-        if (::setsockopt(fd, SOL_SOCKET, SO_SNDBUF,
-                         &config.sendBufferBytes, sizeof(config.sendBufferBytes)) != 0) {
-            m_tuningReport.sendBufferConfigured = false;
-        }
+        (void)::setsockopt(fd, SOL_SOCKET, SO_SNDBUF,
+                           &config.sendBufferBytes, sizeof(config.sendBufferBytes));
     }
-}
-
-/**
- * @brief Pins the calling RX thread to a dedicated CPU core using @c pthread_setaffinity_np.
- */
-void TcpClient::configureThreadAffinity() const noexcept {
-    if (m_rxCpuCore < 0) {
-        return;
-    }
-    cpu_set_t cpuset;
-    CPU_ZERO(&cpuset);
-    CPU_SET(static_cast<std::size_t>(m_rxCpuCore), &cpuset);
-    (void)::pthread_setaffinity_np(::pthread_self(), sizeof(cpu_set_t), &cpuset);
 }
 
 /**
@@ -329,19 +292,17 @@ bool TcpClient::sendv(const iovec* iov, int iovcnt) noexcept {
 /**
  * @brief Worker thread loop continuously receiving incoming bytes from the socket.
  *
- * Handles CPU affinity, socket read polling (blocking or non-blocking spin-poll),
- * re-arming of @c TCP_QUICKACK, and dispatching to @c m_callback.
+ * Handles socket read polling (blocking or non-blocking spin-poll),
+ * re-arming of @c TCP_QUICKACK, and dispatching to the registered callback.
  */
 void TcpClient::run() noexcept {
-    // Hold the receive thread until constructor completes thread initialization and tuning
+    // Hold the receive thread until constructor completes thread state initialization
     while (!m_ready.load(std::memory_order_acquire)) {
         if (!m_running.load(std::memory_order_relaxed)) {
             return;
         }
         CPU_PAUSE();
     }
-
-    configureThreadAffinity();
 
     alignas(64) std::array<std::byte, kRxBufferSize> buffer {};
     const int fd = m_socket.get();

@@ -1,7 +1,7 @@
 #ifndef HTTP2_CLIENT_CONFIG_HPP_
 #define HTTP2_CLIENT_CONFIG_HPP_
 
-#include "TcpClientConfig.hpp"
+#include "tcpConnection/TcpClientConfig.hpp"
 
 #include <cstddef>
 #include <string>

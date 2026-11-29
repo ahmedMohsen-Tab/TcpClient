@@ -5,8 +5,8 @@
 #include "Http2Request.hpp"
 #include "Http2Response.hpp"
 #include "StreamManager.hpp"
-#include "nghhtp/nghttp2Engine.hpp"
-#include "tcpClient.hpp"
+#include "nghttp2/nghttp2Engine.hpp"
+#include "tcpConnection/tcpClient.hpp"
 
 #include <atomic>
 #include <cstddef>

@@ -13,11 +13,9 @@
  * @struct TcpClientConfig
  * @brief Encapsulates connection endpoint information and Ultra-Low-Latency (ULL) socket tuning options.
  *
- * @note All ULL tuning parameters (CPU core affinity, busy polling, quick ACK, and buffer sizing)
+ * @note All ULL tuning parameters (busy polling, quick ACK, and buffer sizing)
  * are best-effort optimizations. They may fail or be ignored by the OS/kernel without causing
- * the connection to fail (e.g. if the process lacks @c CAP_NET_ADMIN or @c CAP_SYS_NICE privileges,
- * or if the requested CPU core is offline). The application can inspect the actual applied status
- * via @c TcpClient::tuningReport().
+ * the connection to fail (e.g. if the process lacks @c CAP_NET_ADMIN privileges).
  */
 struct TcpClientConfig {
     /**
@@ -29,14 +27,6 @@ struct TcpClientConfig {
      * @brief Target server port number.
      */
     std::uint16_t port {0};
-
-    // ULL Tuning Parameters
-
-    /**
-     * @brief Dedicated CPU core to pin the background RX thread to.
-     * @details Set to >= 0 to pin the thread via @c pthread_setaffinity_np. Set to -1 to disable affinity.
-     */
-    int rxCpuCore {-1};
 
     /**
      * @brief Socket busy-poll time in microseconds (@c SO_BUSY_POLL).
