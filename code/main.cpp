@@ -13,6 +13,7 @@
 
 #include "Http2Client.hpp"
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -31,17 +32,16 @@
 namespace {
 
 struct RequestState {
-    bool completed {false};
     int statusCode {0};
     std::uint32_t errorCode {0};
+    std::atomic<bool> completed {false};
 };
 
 /**
- * @brief Callback invoked on the owner thread when the HTTP/2 response finishes arriving.
+ * @brief Callback invoked directly when the HTTP/2 response finishes arriving.
  */
 void onResponseReceived(void* userContext, const Http2Response& response) noexcept {
     auto* state = static_cast<RequestState*>(userContext);
-    state->completed = true;
     state->statusCode = response.statusCode;
     state->errorCode = response.errorCode;
 
@@ -57,6 +57,8 @@ void onResponseReceived(void* userContext, const Http2Response& response) noexce
 
     std::cout << "Body (" << response.bodySize() << " bytes):\n"
               << response.bodyAsStringView() << "\n";
+
+    state->completed.store(true, std::memory_order_release);
 }
 
 } // namespace
@@ -107,8 +109,8 @@ int main(int argc, char* argv[]) {
               << " on stream " << streamId << ". Waiting for response...\n";
 
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    while (!state.completed) {
-        if (!client.poll() && !state.completed) {
+    while (!state.completed.load(std::memory_order_acquire)) {
+        if (!client.isConnected() && !state.completed.load(std::memory_order_acquire)) {
             std::cerr << "Connection closed before response completed.\n";
             (void)client.close();
             return EXIT_FAILURE;

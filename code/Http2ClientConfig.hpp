@@ -3,7 +3,6 @@
 
 #include "tcpConnection/TcpClientConfig.hpp"
 
-#include <cstddef>
 #include <string>
 
 /**
@@ -17,7 +16,7 @@
  */
 struct Http2ClientConfig {
     /**
-     * @brief Underlying TCP endpoint and ULL socket/thread tuning settings.
+     * @brief Underlying TCP endpoint and ULL socket tuning settings.
      */
     TcpClientConfig tcpConfig {};
 
@@ -34,19 +33,11 @@ struct Http2ClientConfig {
     std::string defaultAuthority {};
 
     /**
-     * @brief Capacity in bytes of the lock-free SPSC RX ring buffer (must be a power of two).
-     * @details Default is 1 MiB (1 << 20), pre-faulted during @c Http2Client::connect().
-     */
-    std::size_t rxRingBufferBytes {1U << 20U};
-
-    /**
-     * @brief Validates that the underlying TCP endpoint and ring buffer size are valid.
+     * @brief Validates that the underlying TCP endpoint configuration is valid.
      * @return @c true if valid; @c false otherwise.
      */
     [[nodiscard]] bool isValid() const noexcept {
-        const bool powerOfTwo = (rxRingBufferBytes >= 4096U) &&
-                                ((rxRingBufferBytes & (rxRingBufferBytes - 1U)) == 0U);
-        return tcpConfig.isValid() && powerOfTwo;
+        return tcpConfig.isValid();
     }
 };
 

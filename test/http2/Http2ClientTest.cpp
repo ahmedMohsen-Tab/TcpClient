@@ -4,6 +4,7 @@
  */
 
 #include "Http2Client.hpp"
+#include "mocks/MockHttp2Client.hpp"
 
 #include <gtest/gtest.h>
 #include <nghttp2/nghttp2.h>
@@ -232,15 +233,15 @@ private:
 };
 
 struct ClientTestCapture {
-    int count {0};
+    std::atomic<int> count {0};
     std::unordered_map<std::int32_t, int> statusByStream {};
     std::unordered_map<std::int32_t, std::string> bodyByStream {};
 
     static void onResponse(void* ctx, const Http2Response& resp) noexcept {
         auto* self = static_cast<ClientTestCapture*>(ctx);
-        ++self->count;
         self->statusByStream[resp.streamId] = resp.statusCode;
         self->bodyByStream[resp.streamId] = std::string(resp.bodyAsStringView());
+        self->count.fetch_add(1, std::memory_order_release);
     }
 };
 
@@ -248,16 +249,20 @@ struct ClientTestCapture {
 
 TEST(Http2ClientTest, UnconnectedClientRejectsOperationsCleanly) {
     Http2ClientConfig badCfg {};
-    Http2Client client(badCfg);
+    Http2Client concreteClient(badCfg);
+    IHttp2Client& client = concreteClient;
 
     EXPECT_FALSE(client.isConnected());
     EXPECT_EQ(client.activeStreams(), 0U);
     EXPECT_FALSE(client.connect());
-    EXPECT_FALSE(client.poll());
 
     Http2Request req {};
     EXPECT_EQ(client.sendRequest(req, nullptr, nullptr), -1);
     EXPECT_TRUE(client.close());
+
+    ::testing::StrictMock<MockHttp2Client> mockClient;
+    EXPECT_CALL(mockClient, isConnected()).WillOnce(::testing::Return(false));
+    EXPECT_FALSE(mockClient.isConnected());
 }
 
 TEST(Http2ClientTest, EndToEndMultiplexedGetAndPostOverLoopback) {
@@ -267,7 +272,6 @@ TEST(Http2ClientTest, EndToEndMultiplexedGetAndPostOverLoopback) {
     Http2ClientConfig cfg {};
     cfg.tcpConfig.host = "127.0.0.1";
     cfg.tcpConfig.port = server.port();
-    cfg.rxRingBufferBytes = 65536U;
 
     Http2Client client(cfg);
     ASSERT_TRUE(client.connect());
@@ -296,15 +300,14 @@ TEST(Http2ClientTest, EndToEndMultiplexedGetAndPostOverLoopback) {
     const std::int32_t s3 = client.sendRequest(postReq, &ClientTestCapture::onResponse, &capture);
     ASSERT_EQ(s1, 1);
     ASSERT_EQ(s3, 3);
-    EXPECT_EQ(client.activeStreams(), 2U);
 
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
-    while (capture.count < 2 && std::chrono::steady_clock::now() < deadline) {
-        ASSERT_TRUE(client.poll());
+    while (capture.count.load(std::memory_order_acquire) < 2 &&
+           std::chrono::steady_clock::now() < deadline) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
 
-    ASSERT_EQ(capture.count, 2);
+    ASSERT_EQ(capture.count.load(std::memory_order_acquire), 2);
     EXPECT_EQ(client.activeStreams(), 0U);
     EXPECT_EQ(capture.statusByStream[1], 200);
     EXPECT_EQ(capture.statusByStream[3], 200);

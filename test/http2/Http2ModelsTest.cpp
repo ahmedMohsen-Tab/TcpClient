@@ -13,26 +13,13 @@
 #include <string>
 #include <string_view>
 
-TEST(Http2ClientConfigTest, ValidatesEndpointAndPowerOfTwoRingSize) {
+TEST(Http2ClientConfigTest, ValidatesEndpointConfiguration) {
     Http2ClientConfig cfg {};
     EXPECT_EQ(cfg.defaultScheme, "http");
-    EXPECT_EQ(cfg.rxRingBufferBytes, 1U << 20U);
     EXPECT_FALSE(cfg.isValid());
 
     cfg.tcpConfig.host = "127.0.0.1";
     cfg.tcpConfig.port = 8080;
-    EXPECT_TRUE(cfg.isValid());
-
-    // Below minimum (4096) must be rejected.
-    cfg.rxRingBufferBytes = 2048U;
-    EXPECT_FALSE(cfg.isValid());
-
-    // Non-power-of-two must be rejected.
-    cfg.rxRingBufferBytes = 5000U;
-    EXPECT_FALSE(cfg.isValid());
-
-    // Exact minimum power-of-two must succeed.
-    cfg.rxRingBufferBytes = 4096U;
     EXPECT_TRUE(cfg.isValid());
 }
 

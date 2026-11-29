@@ -6,6 +6,7 @@ skinparam shadowing false
 hide empty members
 
 package "HTTP/2 Client Layer" {
+    interface IHttp2Client
     class Http2Client
     class Http2ClientConfig
     class Http2Request
@@ -27,13 +28,15 @@ package "Transport Layer" #EEF6FF {
 }
 
 ' Relationships
+IHttp2Client <|.. Http2Client : implements
+
 Http2Client *-- Http2ClientConfig
 Http2Client *-- TcpClient
 Http2Client *-- IHttp2Engine
 Http2Client *-- StreamManager
 
-Http2Client ..> Http2Request : sends
-Http2Client ..> Http2Response : receives
+IHttp2Client ..> Http2Request : sends
+IHttp2Client ..> Http2Response : receives
 StreamManager o-- Http2Response
 IHttp2EngineListener <|.. StreamManager : implements
 IHttp2Engine --> IHttp2EngineListener : notifies
