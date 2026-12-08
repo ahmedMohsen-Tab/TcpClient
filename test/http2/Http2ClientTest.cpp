@@ -91,6 +91,7 @@ private:
     };
 
     std::unordered_map<std::int32_t, StreamState> m_streams {};
+    std::int32_t m_heldStream {-1}; ///< A "/hold" request, answered when "/release" arrives.
     int m_listenFd {-1};
     std::uint16_t m_port {0};
     std::atomic<bool> m_running {false};
@@ -172,10 +173,23 @@ private:
                  12, 10, NGHTTP2_NV_FLAG_NONE},
             };
 
+            if (st.path == "/hold") {
+                self->m_heldStream = sid;
+                return 0;
+            }
+
             nghttp2_data_provider2 prd {};
             prd.source.ptr = &st;
             prd.read_callback = &onReadReply;
             nghttp2_submit_response2(session, sid, hdrs, 2, &prd);
+
+            if (st.path == "/release" && self->m_heldStream > 0) {
+                nghttp2_data_provider2 heldPrd {};
+                heldPrd.source.ptr = &self->m_streams[self->m_heldStream];
+                heldPrd.read_callback = &onReadReply;
+                nghttp2_submit_response2(session, self->m_heldStream, hdrs, 2, &heldPrd);
+                self->m_heldStream = -1;
+            }
         }
         return 0;
     }
@@ -456,5 +470,54 @@ TEST(Http2ClientTest, CloseFromResponseCallbackOnlyStopsTheSession) {
     EXPECT_FALSE(client.isConnected());
     EXPECT_EQ(client.sendRequest(req, nullptr, nullptr), -1);
     EXPECT_TRUE(client.close()); // The owner's close() frees everything
+    server.stop();
+}
+
+// Regression test: stream 1 stays open while 255 requests complete, so request 257 gets stream 513,
+// whose home slot is stream 1's. Before the fix sendRequest() returned -1 but still sent the request.
+TEST(Http2ClientTest, RequestSharingASlotWithALongLivedStreamSucceeds) {
+    LoopbackH2Server server;
+    ASSERT_NE(server.port(), 0);
+
+    Http2ClientConfig cfg {};
+    cfg.tcpConfig.host = "127.0.0.1";
+    cfg.tcpConfig.port = server.port();
+    Http2Client client(cfg);
+    ASSERT_TRUE(client.connect());
+
+    ClientTestCapture capture {};
+    Http2Request hold {};
+    hold.method = "GET";
+    hold.path = "/hold";
+    ASSERT_EQ(client.sendRequest(hold, &ClientTestCapture::onResponse, &capture), 1);
+
+    Http2Request fast {};
+    fast.method = "GET";
+    fast.path = "/fast";
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    for (int i = 1; i <= 255; ++i) {
+        ASSERT_GT(client.sendRequest(fast, &ClientTestCapture::onResponse, &capture), 0);
+        while (capture.count.load(std::memory_order_acquire) < i &&
+               std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::yield();
+        }
+        ASSERT_EQ(capture.count.load(std::memory_order_acquire), i);
+    }
+
+    Http2Request post {};
+    post.method = "POST";
+    post.path = "/release";
+    post.setBody(R"({"dnn":"internet"})");
+    ASSERT_EQ(client.sendRequest(post, &ClientTestCapture::onResponse, &capture), 513);
+
+    while (capture.count.load(std::memory_order_acquire) < 257 &&
+           std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    ASSERT_EQ(capture.count.load(std::memory_order_acquire), 257);
+    EXPECT_EQ(capture.statusByStream[513], 200);
+    EXPECT_EQ(capture.statusByStream[1], 200);
+    EXPECT_EQ(client.activeStreams(), 0U);
+    EXPECT_TRUE(client.close());
     server.stop();
 }

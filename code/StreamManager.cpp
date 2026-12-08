@@ -5,6 +5,8 @@
 
 #include "StreamManager.hpp"
 
+#include <algorithm>
+
 namespace {
 
 /**
@@ -50,6 +52,7 @@ bool StreamManager::init() noexcept {
             slot.response.reset(-1);
         }
         m_activeCount = 0;
+        m_maxProbeDistance = 0;
         return true;
     } catch (...) {
         return false;
@@ -59,21 +62,27 @@ bool StreamManager::init() noexcept {
 bool StreamManager::registerStream(std::int32_t streamId,
                                    ResponseCallback callback,
                                    void* userContext) noexcept {
-    if (streamId <= 0) [[unlikely]] {
-        return false;
+    if (streamId <= 0 || findActiveSlot(streamId) != nullptr) [[unlikely]] {
+        return false; // Invalid or already registered.
     }
 
-    StreamSlot& slot = m_slots[slotIndexFor(streamId)];
-    if (slot.activeStreamId != -1) [[unlikely]] {
-        return false;
-    }
+    // Linear probing: start at the stream's home slot and take the first free slot.
+    const std::size_t home = slotIndexFor(streamId);
+    for (std::size_t distance = 0; distance < kMaxSlots; ++distance) {
+        StreamSlot& slot = m_slots[(home + distance) & (kMaxSlots - 1U)];
+        if (slot.activeStreamId != -1) {
+            continue;
+        }
 
-    slot.activeStreamId = streamId;
-    slot.callback = callback;
-    slot.userContext = userContext;
-    slot.response.reset(streamId);
-    ++m_activeCount;
-    return true;
+        slot.activeStreamId = streamId;
+        slot.callback = callback;
+        slot.userContext = userContext;
+        slot.response.reset(streamId);
+        ++m_activeCount;
+        m_maxProbeDistance = std::max(m_maxProbeDistance, distance);
+        return true;
+    }
+    return false; // All kMaxSlots slots are in use.
 }
 
 void StreamManager::onHeader(std::int32_t streamId,
@@ -122,6 +131,9 @@ void StreamManager::onStreamClose(std::int32_t streamId,
     if (m_activeCount > 0) [[likely]] {
         --m_activeCount;
     }
+    if (m_activeCount == 0) {
+        m_maxProbeDistance = 0; // No open streams: lookups go back to checking one slot.
+    }
 
     if (cb) [[likely]] {
         cb(ctx, slot->response);
@@ -136,6 +148,7 @@ void StreamManager::clear() noexcept {
         slot.response.reset(-1);
     }
     m_activeCount = 0;
+    m_maxProbeDistance = 0;
 }
 
 StreamManager::StreamSlot* StreamManager::findActiveSlot(std::int32_t streamId) noexcept {
@@ -143,6 +156,13 @@ StreamManager::StreamSlot* StreamManager::findActiveSlot(std::int32_t streamId) 
         return nullptr;
     }
 
-    StreamSlot& slot = m_slots[slotIndexFor(streamId)];
-    return (slot.activeStreamId == streamId) ? &slot : nullptr;
+    // Do not stop at an empty slot: a stream between this one and its home slot may have closed.
+    const std::size_t home = slotIndexFor(streamId);
+    for (std::size_t distance = 0; distance <= m_maxProbeDistance; ++distance) {
+        StreamSlot& slot = m_slots[(home + distance) & (kMaxSlots - 1U)];
+        if (slot.activeStreamId == streamId) {
+            return &slot;
+        }
+    }
+    return nullptr;
 }

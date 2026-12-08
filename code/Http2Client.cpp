@@ -119,6 +119,12 @@ std::int32_t Http2Client::sendRequest(const Http2Request& request,
         return -1;
     }
 
+    // Fail before nghttp2 queues the request: once submitted it is sent even if no slot is free
+    // to receive its response, and the app would retry a request the server already processed.
+    if (m_streamManager.activeStreamCount() >= StreamManager::kMaxSlots) [[unlikely]] {
+        return -1;
+    }
+
     const std::int32_t streamId = m_engine.submitRequest(
         combinedHeaders, totalHeaders, request.body, request.bodySize);
 
@@ -127,7 +133,7 @@ std::int32_t Http2Client::sendRequest(const Http2Request& request,
     }
 
     if (!m_streamManager.registerStream(streamId, callback, userContext)) [[unlikely]] {
-        return -1;
+        return -1; // Unreachable: a free slot was checked above and the lock is still held.
     }
 
     if (m_engineDepth > 0) {
