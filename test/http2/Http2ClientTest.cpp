@@ -321,3 +321,140 @@ TEST(Http2ClientTest, EndToEndMultiplexedGetAndPostOverLoopback) {
     EXPECT_FALSE(client.isConnected());
     server.stop();
 }
+
+// The app thread sends while the RX thread receives earlier responses: the normal way to use the
+// client. Before the engine mutex this crashed or corrupted the connection within ~40 requests.
+TEST(Http2ClientTest, ConcurrentSendAndReceiveDeliversEveryResponse) {
+    LoopbackH2Server server;
+    ASSERT_NE(server.port(), 0);
+
+    Http2ClientConfig cfg {};
+    cfg.tcpConfig.host = "127.0.0.1";
+    cfg.tcpConfig.port = server.port();
+    Http2Client client(cfg);
+    ASSERT_TRUE(client.connect());
+
+    struct Counter {
+        std::atomic<int> ok {0};
+        std::atomic<int> done {0};
+        static void onResponse(void* ctx, const Http2Response& resp) noexcept {
+            auto* self = static_cast<Counter*>(ctx);
+            if (resp.statusCode == 200 && resp.errorCode == 0) {
+                self->ok.fetch_add(1, std::memory_order_relaxed);
+            }
+            self->done.fetch_add(1, std::memory_order_release);
+        }
+    } counter {};
+
+    Http2Request req {};
+    req.method = "GET";
+    req.path = "/health";
+
+    constexpr int kTotal = 2000;
+    constexpr int kWindow = 50; // In flight at once, well under the 256 stream slots
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    int sent = 0;
+    while (sent < kTotal && std::chrono::steady_clock::now() < deadline) {
+        if (sent - counter.done.load(std::memory_order_acquire) >= kWindow) {
+            std::this_thread::yield();
+            continue;
+        }
+        ASSERT_GT(client.sendRequest(req, &Counter::onResponse, &counter), 0) << "request " << sent;
+        ++sent;
+    }
+    while (counter.done.load(std::memory_order_acquire) < kTotal &&
+           std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+
+    EXPECT_EQ(sent, kTotal);
+    EXPECT_EQ(counter.ok.load(), kTotal);
+    EXPECT_TRUE(client.isConnected());
+    EXPECT_TRUE(client.close());
+    server.stop();
+}
+
+// A ResponseCallback may send a follow-up request (e.g. an AMF chaining NF calls).
+TEST(Http2ClientTest, ResponseCallbackCanSendFollowUpRequest) {
+    LoopbackH2Server server;
+    ASSERT_NE(server.port(), 0);
+
+    Http2ClientConfig cfg {};
+    cfg.tcpConfig.host = "127.0.0.1";
+    cfg.tcpConfig.port = server.port();
+    Http2Client client(cfg);
+    ASSERT_TRUE(client.connect());
+
+    struct Chain {
+        Http2Client* client {nullptr};
+        Http2Request followUp {};
+        std::atomic<std::int32_t> followUpStream {0};
+        ClientTestCapture capture {};
+        static void onFirst(void* ctx, const Http2Response& resp) noexcept {
+            auto* self = static_cast<Chain*>(ctx);
+            ClientTestCapture::onResponse(&self->capture, resp);
+            self->followUpStream.store(
+                self->client->sendRequest(self->followUp, &ClientTestCapture::onResponse, &self->capture),
+                std::memory_order_release);
+        }
+    } chain {};
+    chain.client = &client;
+    chain.followUp.method = "GET";
+    chain.followUp.path = "/second";
+
+    Http2Request first {};
+    first.method = "GET";
+    first.path = "/first";
+    ASSERT_EQ(client.sendRequest(first, &Chain::onFirst, &chain), 1);
+
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (chain.capture.count.load(std::memory_order_acquire) < 2 &&
+           std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+
+    EXPECT_EQ(chain.followUpStream.load(std::memory_order_acquire), 3);
+    ASSERT_EQ(chain.capture.count.load(std::memory_order_acquire), 2);
+    EXPECT_EQ(chain.capture.statusByStream[3], 200);
+    EXPECT_TRUE(client.close());
+    server.stop();
+}
+
+// close() inside a ResponseCallback must not free the engine or transport under nghttp2's feet.
+TEST(Http2ClientTest, CloseFromResponseCallbackOnlyStopsTheSession) {
+    LoopbackH2Server server;
+    ASSERT_NE(server.port(), 0);
+
+    Http2ClientConfig cfg {};
+    cfg.tcpConfig.host = "127.0.0.1";
+    cfg.tcpConfig.port = server.port();
+    Http2Client client(cfg);
+    ASSERT_TRUE(client.connect());
+
+    struct Closer {
+        Http2Client* client {nullptr};
+        std::atomic<int> closeResult {-1};
+        static void onResponse(void* ctx, const Http2Response&) noexcept {
+            auto* self = static_cast<Closer*>(ctx);
+            self->closeResult.store(self->client->close() ? 1 : 0, std::memory_order_release);
+        }
+    } closer {};
+    closer.client = &client;
+
+    Http2Request req {};
+    req.method = "GET";
+    req.path = "/close-me";
+    ASSERT_EQ(client.sendRequest(req, &Closer::onResponse, &closer), 1);
+
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (closer.closeResult.load(std::memory_order_acquire) < 0 &&
+           std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+
+    EXPECT_EQ(closer.closeResult.load(std::memory_order_acquire), 0); // Deferred, not torn down
+    EXPECT_FALSE(client.isConnected());
+    EXPECT_EQ(client.sendRequest(req, nullptr, nullptr), -1);
+    EXPECT_TRUE(client.close()); // The owner's close() frees everything
+    server.stop();
+}

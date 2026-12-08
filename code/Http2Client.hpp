@@ -13,16 +13,20 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <string>
 
 /**
  * @file Http2Client.hpp
- * @brief Lock-free, queue-free Ultra-Low-Latency (ULL) HTTP/2 cleartext (h2c) client.
+ * @brief Queue-free Ultra-Low-Latency (ULL) HTTP/2 cleartext (h2c) client.
  */
 
 /**
  * @class Http2Client
- * @brief Direct HTTP/2 client orchestrating framing, stream routing, and TCP I/O with zero locks or queues.
+ * @brief Direct HTTP/2 client orchestrating framing, stream routing, and TCP I/O without queues.
+ * @details One mutex serializes the nghttp2 engine and the socket between the caller's threads and
+ *          the RX thread. ResponseCallbacks run with that mutex held: they may call sendRequest(),
+ *          and close() from a callback only stops the session (the owner's next close() frees it).
  */
 class Http2Client final : public IHttp2Client {
 public:
@@ -76,6 +80,7 @@ public:
      * @brief Returns the number of currently in-flight HTTP/2 request streams.
      */
     [[nodiscard]] std::size_t activeStreams() const noexcept override {
+        const std::lock_guard<std::recursive_mutex> lock(m_engineMutex);
         return m_streamManager.activeStreamCount();
     }
 
@@ -94,6 +99,7 @@ public:
 
 private:
     [[nodiscard]] bool flushOutbound() noexcept;
+    [[nodiscard]] bool insideEngineCallback() const noexcept;
     void handleRxData(const std::byte* data, std::size_t size) noexcept;
 
     static void onTcpDataReceived(void* userContext,
@@ -108,6 +114,13 @@ private:
     NgHttp2Engine m_engine {};
 
     std::atomic<bool> m_sessionAlive {false};
+
+    /// Serializes m_engine, m_streamManager and m_transport->send() between the caller's threads and
+    /// the RX thread. Recursive because a ResponseCallback (run with the lock held) may call sendRequest().
+    mutable std::recursive_mutex m_engineMutex {};
+    /// > 0 while nghttp2 is running inside feedData() or popOutboundData() and may invoke callbacks.
+    /// Guarded by m_engineMutex.
+    int m_engineDepth {0};
     std::unique_ptr<TcpClient> m_transport {}; ///< Created last in connect(), closed first.
 };
 
