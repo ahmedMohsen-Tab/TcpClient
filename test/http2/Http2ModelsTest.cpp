@@ -13,6 +13,8 @@
 #include <string>
 #include <string_view>
 
+using namespace http2::client;
+
 TEST(Http2ClientConfigTest, ValidatesEndpointConfiguration) {
     Http2ClientConfig cfg {};
     EXPECT_EQ(cfg.defaultScheme, "http");

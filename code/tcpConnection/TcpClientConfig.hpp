@@ -1,8 +1,10 @@
-#ifndef TCP_CLIENT_CONFIG_HPP_
-#define TCP_CLIENT_CONFIG_HPP_
+#ifndef HTTP2_CLIENT_TCP_CLIENT_CONFIG_HPP_
+#define HTTP2_CLIENT_TCP_CLIENT_CONFIG_HPP_
 
 #include <cstdint>
 #include <string>
+
+namespace http2::client {
 
 /**
  * @file TcpClientConfig.hpp
@@ -69,4 +71,6 @@ struct TcpClientConfig {
     }
 };
 
-#endif // TCP_CLIENT_CONFIG_HPP_
+} // namespace http2::client
+
+#endif // HTTP2_CLIENT_TCP_CLIENT_CONFIG_HPP_

@@ -6,7 +6,7 @@ This document explains **what this codebase does**, **how its queue-free archite
 
 ## 1. Big Picture (In Simple Words)
 
-This project is a **direct, queue-free HTTP/2 cleartext (`h2c`) client** written in modern C++20 on Linux.
+This project is a **direct, queue-free HTTP/2 cleartext (`h2c`) client** written in modern C++23 on Linux.
 
 In **HTTP/2**, you open **one single TCP connection**, and send many requests concurrently as numbered **streams** (`Stream 1`, `Stream 3`, `Stream 5`, ...). Each request and response is split into small binary **frames** (`HEADERS`, `DATA`, `SETTINGS`, `PING`), which can arrive interleaved in any order.
 
@@ -77,6 +77,8 @@ Even though `Http2Client` has no application request/RX queues, three low-level 
 #include <atomic>
 #include <iostream>
 
+using namespace http2::client;   // every client type lives in this namespace
+
 struct Context {
     std::atomic<bool> done {false};
 };
@@ -120,7 +122,8 @@ int main() {
 
 ### Building & Running
 ```bash
-# Build ./bin/http2_client and ./bin/http2_unit_tests
+# Build ./bin/http2_client and ./bin/http2_unit_tests (needs GCC 13+, CMake 3.20+, and the
+# nghttp2 submodule: git submodule update --init)
 ./build.sh
 
 # Build and run all unit tests
@@ -130,6 +133,16 @@ int main() {
 /usr/sbin/nghttpd --no-tls -v --echo-upload 8080
 ./bin/http2_client 127.0.0.1 8080 /echo '{"hello":"5g-sbi"}'
 ```
+
+---
+
+### Using the Client from Another Project
+`code/CMakeLists.txt` builds the client as the static library **`http2_client_lib`** (everything except `main.cpp`); `http2_client` and the unit tests link it. Another CMake project (e.g. the SBI layer or an NF such as the AMF) adds the `code` directory and links the library:
+```cmake
+add_subdirectory(path/to/TcpClient/code EXCLUDE_FROM_ALL)
+target_link_libraries(my_nf PRIVATE http2_client_lib)
+```
+All client types are in `namespace http2::client`, so the client and `http2Server` (in `http2::server`) can be linked into the same program.
 
 ---
 

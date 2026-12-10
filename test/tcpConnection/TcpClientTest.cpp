@@ -22,6 +22,8 @@
 #include <thread>
 #include <unistd.h>
 
+using namespace http2::client;
+
 namespace {
 
 /**

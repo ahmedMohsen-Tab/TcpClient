@@ -1,5 +1,5 @@
-#ifndef STREAM_MANAGER_HPP_
-#define STREAM_MANAGER_HPP_
+#ifndef HTTP2_CLIENT_STREAM_MANAGER_HPP_
+#define HTTP2_CLIENT_STREAM_MANAGER_HPP_
 
 #include "Http2Response.hpp"
 
@@ -7,6 +7,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
+
+namespace http2::client {
 
 /**
  * @class StreamManager
@@ -120,4 +122,6 @@ private:
     std::size_t m_maxProbeDistance {0};
 };
 
-#endif // STREAM_MANAGER_HPP_
+} // namespace http2::client
+
+#endif // HTTP2_CLIENT_STREAM_MANAGER_HPP_

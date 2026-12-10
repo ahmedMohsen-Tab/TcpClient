@@ -7,6 +7,8 @@
 
 #include <algorithm>
 
+namespace http2::client {
+
 namespace {
 
 /**
@@ -166,3 +168,5 @@ StreamManager::StreamSlot* StreamManager::findActiveSlot(std::int32_t streamId) 
     }
     return nullptr;
 }
+
+} // namespace http2::client

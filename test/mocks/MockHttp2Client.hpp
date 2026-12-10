@@ -1,5 +1,5 @@
-#ifndef MOCK_HTTP2_CLIENT_HPP_
-#define MOCK_HTTP2_CLIENT_HPP_
+#ifndef HTTP2_CLIENT_MOCK_HTTP2_CLIENT_HPP_
+#define HTTP2_CLIENT_MOCK_HTTP2_CLIENT_HPP_
 
 #include "IHttp2Client.hpp"
 
@@ -7,6 +7,8 @@
 
 #include <cstddef>
 #include <cstdint>
+
+namespace http2::client {
 
 /**
  * @file MockHttp2Client.hpp
@@ -33,4 +35,6 @@ public:
     MOCK_METHOD(bool, close, (), (noexcept, override));
 };
 
-#endif // MOCK_HTTP2_CLIENT_HPP_
+} // namespace http2::client
+
+#endif // HTTP2_CLIENT_MOCK_HTTP2_CLIENT_HPP_

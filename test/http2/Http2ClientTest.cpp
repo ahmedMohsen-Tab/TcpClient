@@ -23,6 +23,8 @@
 #include <unistd.h>
 #include <vector>
 
+using namespace http2::client;
+
 namespace {
 
 /**

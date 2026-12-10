@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+using namespace http2::client;
+
 namespace {
 
 constexpr std::array<Http2HeaderField, 4> makeDefaultGetHeaders(std::string_view path = "/health") {

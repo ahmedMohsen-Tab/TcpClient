@@ -16,6 +16,8 @@
 #include <mutex>
 #include <string>
 
+namespace http2::client {
+
 /**
  * @file Http2Client.hpp
  * @brief Queue-free Ultra-Low-Latency (ULL) HTTP/2 cleartext (h2c) client.
@@ -123,5 +125,7 @@ private:
     int m_engineDepth {0};
     std::unique_ptr<TcpClient> m_transport {}; ///< Created last in connect(), closed first.
 };
+
+} // namespace http2::client
 
 #endif // HTTP2_CLIENT_HPP_

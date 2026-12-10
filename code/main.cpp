@@ -22,6 +22,8 @@
 
 #if defined(__x86_64__) || defined(_M_X64)
 #include <immintrin.h>
+
+using namespace http2::client;
 #define APP_CPU_PAUSE() _mm_pause()
 #elif defined(__aarch64__)
 #define APP_CPU_PAUSE() asm volatile("yield" ::: "memory")

@@ -20,6 +20,8 @@
  */
 #if defined(__x86_64__) || defined(_M_X64)
 #include <immintrin.h>
+
+namespace http2::client {
 #define CPU_PAUSE() _mm_pause()
 #elif defined(__aarch64__)
 #define CPU_PAUSE() asm volatile("yield" ::: "memory")
@@ -343,3 +345,5 @@ void TcpClient::run() noexcept {
 
     stop();
 }
+
+} // namespace http2::client

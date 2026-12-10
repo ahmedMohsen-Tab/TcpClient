@@ -1,5 +1,5 @@
-#ifndef TCP_CLIENT_HPP_
-#define TCP_CLIENT_HPP_
+#ifndef HTTP2_CLIENT_TCP_CLIENT_HPP_
+#define HTTP2_CLIENT_TCP_CLIENT_HPP_
 
 #include "UniqueFd.hpp"
 #include "TcpClientConfig.hpp"
@@ -10,6 +10,8 @@
 #include <pthread.h>
 #include <string>
 #include <sys/uio.h>
+
+namespace http2::client {
 
 /**
  * @file tcpClient.hpp
@@ -201,4 +203,6 @@ private:
     alignas(64) std::atomic<bool> m_running {false};
 };
 
-#endif // TCP_CLIENT_HPP_
+} // namespace http2::client
+
+#endif // HTTP2_CLIENT_TCP_CLIENT_HPP_
