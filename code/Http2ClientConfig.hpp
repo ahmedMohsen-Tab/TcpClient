@@ -5,6 +5,8 @@
 
 #include <string>
 
+namespace http2::client {
+
 /**
  * @file Http2ClientConfig.hpp
  * @brief Configuration parameters for the Ultra-Low-Latency Http2Client.
@@ -40,5 +42,7 @@ struct Http2ClientConfig {
         return tcpConfig.isValid();
     }
 };
+
+} // namespace http2::client
 
 #endif // HTTP2_CLIENT_CONFIG_HPP_

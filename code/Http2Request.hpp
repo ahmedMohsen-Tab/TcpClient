@@ -1,11 +1,13 @@
-#ifndef HTTP2_REQUEST_HPP_
-#define HTTP2_REQUEST_HPP_
+#ifndef HTTP2_CLIENT_HTTP2_REQUEST_HPP_
+#define HTTP2_CLIENT_HTTP2_REQUEST_HPP_
 
 #include "nghttp2/IHttp2Engine.hpp"
 
 #include <array>
 #include <cstddef>
 #include <string_view>
+
+namespace http2::client {
 
 /**
  * @file Http2Request.hpp
@@ -66,4 +68,6 @@ struct Http2Request {
     }
 };
 
-#endif // HTTP2_REQUEST_HPP_
+} // namespace http2::client
+
+#endif // HTTP2_CLIENT_HTTP2_REQUEST_HPP_

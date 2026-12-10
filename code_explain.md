@@ -77,6 +77,8 @@ Even though `Http2Client` has no application request/RX queues, three low-level 
 #include <atomic>
 #include <iostream>
 
+using namespace http2::client;   // every client type lives in this namespace
+
 struct Context {
     std::atomic<bool> done {false};
 };

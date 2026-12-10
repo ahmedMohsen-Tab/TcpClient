@@ -1,11 +1,13 @@
-#ifndef I_HTTP2_CLIENT_HPP_
-#define I_HTTP2_CLIENT_HPP_
+#ifndef HTTP2_CLIENT_I_HTTP2_CLIENT_HPP_
+#define HTTP2_CLIENT_I_HTTP2_CLIENT_HPP_
 
 #include "Http2Request.hpp"
 #include "Http2Response.hpp"
 
 #include <cstddef>
 #include <cstdint>
+
+namespace http2::client {
 
 /**
  * @file IHttp2Client.hpp
@@ -64,4 +66,6 @@ public:
     virtual bool close() noexcept = 0;
 };
 
-#endif // I_HTTP2_CLIENT_HPP_
+} // namespace http2::client
+
+#endif // HTTP2_CLIENT_I_HTTP2_CLIENT_HPP_

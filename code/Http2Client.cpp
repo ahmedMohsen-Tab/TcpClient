@@ -9,6 +9,8 @@
 #include <new>
 #include <utility>
 
+namespace http2::client {
+
 namespace {
 
 /// Marks the engine as busy while nghttp2 may invoke callbacks; the caller holds m_engineMutex.
@@ -233,3 +235,5 @@ void Http2Client::onTcpDataReceived(void* userContext,
                                     std::size_t size) noexcept {
     static_cast<Http2Client*>(userContext)->handleRxData(data, size);
 }
+
+} // namespace http2::client

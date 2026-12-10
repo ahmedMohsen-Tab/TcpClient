@@ -1,5 +1,5 @@
-#ifndef MOCK_HTTP2_ENGINE_HPP_
-#define MOCK_HTTP2_ENGINE_HPP_
+#ifndef HTTP2_CLIENT_MOCK_HTTP2_ENGINE_HPP_
+#define HTTP2_CLIENT_MOCK_HTTP2_ENGINE_HPP_
 
 #include "nghttp2/IHttp2Engine.hpp"
 
@@ -8,6 +8,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
+
+namespace http2::client {
 
 /**
  * @file MockHttp2Engine.hpp
@@ -81,4 +83,6 @@ public:
                 (const, noexcept, override));
 };
 
-#endif // MOCK_HTTP2_ENGINE_HPP_
+} // namespace http2::client
+
+#endif // HTTP2_CLIENT_MOCK_HTTP2_ENGINE_HPP_

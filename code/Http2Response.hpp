@@ -1,5 +1,5 @@
-#ifndef HTTP2_RESPONSE_HPP_
-#define HTTP2_RESPONSE_HPP_
+#ifndef HTTP2_CLIENT_HTTP2_RESPONSE_HPP_
+#define HTTP2_CLIENT_HTTP2_RESPONSE_HPP_
 
 #include "nghttp2/IHttp2Engine.hpp"
 
@@ -9,6 +9,8 @@
 #include <cstring>
 #include <string_view>
 #include <vector>
+
+namespace http2::client {
 
 /**
  * @file Http2Response.hpp
@@ -187,4 +189,6 @@ private:
     std::vector<std::byte> m_body {};
 };
 
-#endif // HTTP2_RESPONSE_HPP_
+} // namespace http2::client
+
+#endif // HTTP2_CLIENT_HTTP2_RESPONSE_HPP_

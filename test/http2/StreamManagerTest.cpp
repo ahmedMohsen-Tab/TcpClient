@@ -12,6 +12,8 @@
 #include <string>
 #include <vector>
 
+using namespace http2::client;
+
 namespace {
 
 struct CallbackRecord {
