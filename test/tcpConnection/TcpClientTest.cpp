@@ -87,7 +87,7 @@ void statelessRxCallback(const std::byte* /*data*/, std::size_t size) noexcept {
 struct RxCapture {
     std::mutex mtx {};
     std::string received {};
-    TcpClient* clientToClose {nullptr};
+    std::atomic<TcpClient*> clientToClose {nullptr}; // Set by the test thread, read by the RX thread.
     std::atomic<bool> closedInsideCallback {false};
 
     static void onData(void* ctx, const std::byte* data, std::size_t size) noexcept {
@@ -96,8 +96,8 @@ struct RxCapture {
             std::lock_guard<std::mutex> lock(self->mtx);
             self->received.append(reinterpret_cast<const char*>(data), size);
         }
-        if (self->clientToClose) {
-            (void)self->clientToClose->close();
+        if (TcpClient* client = self->clientToClose.load(std::memory_order_acquire)) {
+            (void)client->close();
             self->closedInsideCallback.store(true, std::memory_order_release);
         }
     }
@@ -257,9 +257,17 @@ TEST(TcpClientTest, CallingCloseInsideReceiveCallbackDoesNotDeadlock) {
     EphemeralTcpListener server;
     ASSERT_NE(server.port(), 0);
 
+    // The RX thread starts inside the TcpClient constructor, before capture.clientToClose is set:
+    // send only once it is set, or the callback could see nullptr and never call close().
+    std::atomic<bool> clientToCloseSet {false};
+
     std::thread serverThread([&]() {
         const int cfd = server.acceptClient();
         ASSERT_GE(cfd, 0);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (!clientToCloseSet.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
         const char msg[] = "TRIGGER-CLOSE";
         (void)::send(cfd, msg, sizeof(msg) - 1, MSG_NOSIGNAL);
         ::close(cfd);
@@ -271,7 +279,8 @@ TEST(TcpClientTest, CallingCloseInsideReceiveCallbackDoesNotDeadlock) {
     cfg.port = server.port();
 
     TcpClient client(cfg, &RxCapture::onData, &capture);
-    capture.clientToClose = &client;
+    capture.clientToClose.store(&client, std::memory_order_release);
+    clientToCloseSet.store(true, std::memory_order_release);
     ASSERT_TRUE(client.isConnected());
 
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
