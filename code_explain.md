@@ -139,6 +139,8 @@ int main() {
    * `Http2Client` sends immediately when `sendRequest()` is called. If multiple producer threads in your 5G NF generate requests at high rates, place your own queue in the caller/gateway layer above `Http2Client`.
 2. **`ResponseCallback` Runs Directly on the RX Path:**
    * Because there is no intermediate RX queue, `ResponseCallback` executes directly when the response finishes decoding on `TcpClient`'s RX thread. Keep your callback fast and non-blocking (or hand the decoded struct off to your NF's own event queue) so socket reading is never stalled.
+   * `sendRequest()` may be called from any thread: one internal mutex serializes the HTTP/2 engine and the socket between your threads and the RX thread. Callbacks run with that mutex held, so a slow callback also delays `sendRequest()` on other threads.
+   * A callback may call `sendRequest()`. Calling `close()` from a callback only stops the session; call `close()` again from your own thread (or destroy the client) to free it.
 3. **Copy or Parse `Http2Response` Before Returning From Your Callback:**
    * `Http2Response` lives inside `StreamManager`'s reusable slot table and will be reused by future streams after your callback returns.
 4. **`Http2Request` Strings Are Non-Owning Views (`std::string_view`):**

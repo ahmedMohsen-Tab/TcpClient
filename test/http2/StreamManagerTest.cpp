@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -34,7 +35,7 @@ struct CallbackRecord {
 
 } // namespace
 
-TEST(StreamManagerTest, RejectsInvalidStreamIdsAndSlotCollisions) {
+TEST(StreamManagerTest, RejectsInvalidAndDuplicateStreamIdsButNotSlotCollisions) {
     StreamManager mgr {};
     ASSERT_TRUE(mgr.init());
     EXPECT_EQ(mgr.activeStreamCount(), 0U);
@@ -45,10 +46,62 @@ TEST(StreamManagerTest, RejectsInvalidStreamIdsAndSlotCollisions) {
     EXPECT_TRUE(mgr.registerStream(1, &CallbackRecord::capture, nullptr));
     EXPECT_EQ(mgr.activeStreamCount(), 1U);
 
-    // Duplicate stream ID or stream mapping to the same occupied slot (1 + 2*kMaxSlots) fails.
+    // A duplicate stream ID fails; a stream sharing stream 1's home slot (1 + 2*kMaxSlots) does not.
     EXPECT_FALSE(mgr.registerStream(1, &CallbackRecord::capture, nullptr));
     const auto collidingStreamId = static_cast<std::int32_t>(1 + (2 * StreamManager::kMaxSlots));
-    EXPECT_FALSE(mgr.registerStream(collidingStreamId, &CallbackRecord::capture, nullptr));
+    EXPECT_TRUE(mgr.registerStream(collidingStreamId, &CallbackRecord::capture, nullptr));
+    EXPECT_EQ(mgr.activeStreamCount(), 2U);
+}
+
+// Regression test: streams 1, 513 and 1025 share home slot 0. Before the fix, 513 could not be
+// registered while stream 1 was open, although its request was already queued for sending.
+TEST(StreamManagerTest, StreamsSharingAHomeSlotAreAllRouted) {
+    StreamManager mgr {};
+    ASSERT_TRUE(mgr.init());
+    CallbackRecord rec1 {};
+    CallbackRecord rec513 {};
+    CallbackRecord rec1025 {};
+
+    ASSERT_TRUE(mgr.registerStream(1, &CallbackRecord::capture, &rec1));
+    ASSERT_TRUE(mgr.registerStream(513, &CallbackRecord::capture, &rec513));
+    ASSERT_TRUE(mgr.registerStream(1025, &CallbackRecord::capture, &rec1025));
+
+    // Close the middle stream of the chain first: 1025 must still be found behind the empty slot.
+    mgr.onHeader(513, ":status", "201");
+    mgr.onStreamClose(513, 0U);
+    mgr.onHeader(1025, ":status", "202");
+    mgr.onStreamClose(1025, 0U);
+    mgr.onHeader(1, ":status", "200");
+    mgr.onStreamClose(1, 0U);
+
+    EXPECT_EQ(rec513.callCount, 1);
+    EXPECT_EQ(rec513.statusCode, 201);
+    EXPECT_EQ(rec1025.callCount, 1);
+    EXPECT_EQ(rec1025.statusCode, 202);
+    EXPECT_EQ(rec1.callCount, 1);
+    EXPECT_EQ(rec1.statusCode, 200);
+    EXPECT_EQ(mgr.activeStreamCount(), 0U);
+}
+
+TEST(StreamManagerTest, FullTableRejectsRegistrationUntilASlotFrees) {
+    StreamManager mgr {};
+    ASSERT_TRUE(mgr.init());
+
+    // Worst case: kMaxSlots streams that all share one home slot (IDs 512 apart).
+    constexpr auto kStride = static_cast<std::int32_t>(2 * StreamManager::kMaxSlots);
+    std::vector<std::int32_t> ids {};
+    for (std::size_t i = 0; i < StreamManager::kMaxSlots; ++i) {
+        ids.push_back(1 + kStride * static_cast<std::int32_t>(i));
+        ASSERT_TRUE(mgr.registerStream(ids.back(), nullptr, nullptr));
+    }
+    EXPECT_EQ(mgr.activeStreamCount(), StreamManager::kMaxSlots);
+    EXPECT_FALSE(mgr.registerStream(3, nullptr, nullptr));
+
+    CallbackRecord rec {};
+    mgr.onStreamClose(ids[100], 0U);
+    EXPECT_TRUE(mgr.registerStream(3, &CallbackRecord::capture, &rec));
+    mgr.onStreamClose(3, 0U);
+    EXPECT_EQ(rec.callCount, 1);
 }
 
 TEST(StreamManagerTest, RoutesOutOfOrderMultiplexedStreamsAndReusesSlotAfterClose) {

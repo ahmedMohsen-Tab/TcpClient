@@ -12,11 +12,11 @@
  * @class StreamManager
  * @brief Demultiplexes incoming HTTP/2 stream events and routes completed responses to callers.
  *
- * @par O(1) Direct Indexing:
+ * @par Near-O(1) Indexing:
  * Client-initiated HTTP/2 stream IDs are strictly odd integers (@c 1, @c 3, @c 5, ...).
- * @c StreamManager maps @c streamId directly to a slot via `(streamId >> 1) & (kMaxSlots - 1)`
- * in a single bitwise operation—avoiding @c std::unordered_map hashing, bucket pointer chasing,
- * and per-stream node allocations.
+ * @c StreamManager starts at the home slot `(streamId >> 1) & (kMaxSlots - 1)` and takes the
+ * next free slot when it is occupied (linear probing), so streams 256 IDs apart never collide.
+ * This avoids @c std::unordered_map hashing, bucket pointer chasing, and per-stream allocations.
  */
 class StreamManager final : public IHttp2EngineListener {
 public:
@@ -63,7 +63,8 @@ public:
      * @param[in] streamId    Positive odd stream ID returned by @ref IHttp2Engine::submitRequest.
      * @param[in] callback    Completion callback invoked when the stream closes.
      * @param[in] userContext Optional caller context forwarded to @p callback.
-     * @return @c true if registered; @c false if @p streamId is invalid or the slot is occupied.
+     * @return @c true if registered; @c false if @p streamId is invalid, already registered,
+     *         or all @ref kMaxSlots slots are in use.
      */
     [[nodiscard]] bool registerStream(std::int32_t streamId,
                                       ResponseCallback callback,
@@ -113,6 +114,10 @@ private:
 
     std::array<StreamSlot, kMaxSlots> m_slots {}; ///< Direct-indexed pre-allocated stream table.
     std::size_t m_activeCount {0};                ///< Count of currently open streams.
+
+    /// Largest distance (in slots) between any open stream and its home slot.
+    /// Lookups only need to check this many slots past the home slot.
+    std::size_t m_maxProbeDistance {0};
 };
 
 #endif // STREAM_MANAGER_HPP_
